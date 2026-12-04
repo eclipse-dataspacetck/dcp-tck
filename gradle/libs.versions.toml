@@ -3,7 +3,7 @@ format.version = "1.1"
 
 [versions]
 assertj = "3.27.7"
-awaitility = "4.3.0"
+awaitility = "4.4.0"
 bouncyCastle-jdk18on = "1.87"
 tink = "1.24.0"
 junit = "6.1.3"
