@@ -19,9 +19,13 @@ import org.eclipse.dataspacetck.dcp.system.crypto.KeyServiceImpl;
 import org.eclipse.dataspacetck.dcp.system.crypto.Keys;
 import org.eclipse.dataspacetck.dcp.system.generation.JwtCredentialGenerator;
 import org.eclipse.dataspacetck.dcp.system.generation.JwtPresentationGenerator;
+import org.eclipse.dataspacetck.dcp.system.generation.Vc20JoseCredentialGenerator;
+import org.eclipse.dataspacetck.dcp.system.generation.Vc20JosePresentationGenerator;
+import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VerifiableCredential;
 import org.eclipse.dataspacetck.dcp.system.service.Result;
 import org.eclipse.dataspacetck.dcp.system.sts.SecureTokenServer;
+import org.eclipse.dataspacetck.dcp.system.util.CredentialParsers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -39,6 +43,7 @@ import static org.eclipse.dataspacetck.dcp.system.cs.CredentialServiceImpl.DEFAU
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.PRESENTATION;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.SCOPE;
 import static org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat.VC1_0_JWT;
+import static org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat.VC2_0_JOSE;
 import static org.eclipse.dataspacetck.dcp.system.profile.TestProfile.MEMBERSHIP_CREDENTIAL_TYPE;
 import static org.eclipse.dataspacetck.dcp.system.profile.TestProfile.MEMBERSHIP_SCOPE;
 import static org.mockito.ArgumentMatchers.any;
@@ -58,12 +63,16 @@ class CredentialServiceImplTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private JwtCredentialGenerator credentialGenerator;
     private JwtPresentationGenerator presentationGenerator;
+    private Vc20JoseCredentialGenerator vc20CredentialGenerator;
+    private Vc20JosePresentationGenerator vc20PresentationGenerator;
 
     @BeforeEach
     void setUp() {
         var keyService = new KeyServiceImpl(Keys.generateEcKey());
         credentialGenerator = new JwtCredentialGenerator(ISSUER_DID, keyService);
         presentationGenerator = new JwtPresentationGenerator(HOLDER_DID, keyService);
+        vc20CredentialGenerator = new Vc20JoseCredentialGenerator(ISSUER_DID, keyService);
+        vc20PresentationGenerator = new Vc20JosePresentationGenerator(HOLDER_DID, keyService);
 
         when(tokenService.validateToken(any())).thenReturn(Result.success(null));
         // the embedded STS resolves the scope to the bare credential type
@@ -143,6 +152,51 @@ class CredentialServiceImplTest {
     }
 
     @Test
+    void presentationQuery_whenVc20Credential() throws ParseException {
+        var service = createVc20CapableService(VC2_0_JOSE);
+        seedMembershipCredential(service, VC2_0_JOSE);
+
+        assertThat(service.getCredentials()).singleElement().satisfies(container -> {
+            assertThat(container.format()).isEqualTo(VC2_0_JOSE);
+            assertThat(container.credential().getId()).isNotNull();
+            assertThat(container.credential().getValidFrom()).isNotNull();
+            assertThat(container.credential().getType()).contains(MEMBERSHIP_CREDENTIAL_TYPE);
+        });
+
+        var result = service.presentationQueryMessage(VERIFIER_DID, "token", Map.of(SCOPE, List.of(MEMBERSHIP_SCOPE)));
+
+        assertThat(result.succeeded()).isTrue();
+        var presentations = presentations(result);
+        assertThat(presentations).hasSize(1);
+        var vp = SignedJWT.parse(presentations.get(0));
+        assertThat(vp.getHeader().getType().getType()).isEqualTo("vp+jwt");
+        assertThat(CredentialParsers.credentialJwts(CredentialParsers.presentations(vp.getJWTClaimsSet()).get(0))).hasSize(1);
+    }
+
+    @Test
+    void presentationQuery_whenMixedFormats_createsOnePresentationPerFormat() {
+        var service = createVc20CapableService(VC1_0_JWT);
+        seedMembershipCredential(service, VC1_0_JWT);
+        seedMembershipCredential(service, VC2_0_JOSE);
+
+        var result = service.presentationQueryMessage(VERIFIER_DID, "token", Map.of(SCOPE, List.of(MEMBERSHIP_SCOPE)));
+
+        assertThat(result.succeeded()).isTrue();
+        assertThat(presentations(result)).hasSize(2);
+    }
+
+    @Test
+    void presentationQuery_whenNoCredentials_usesDefaultFormat() throws ParseException {
+        var service = createVc20CapableService(VC2_0_JOSE);
+
+        var result = service.presentationQueryMessage(VERIFIER_DID, "token", Map.of(SCOPE, List.of(MEMBERSHIP_SCOPE)));
+
+        assertThat(result.succeeded()).isTrue();
+        assertThat(presentations(result)).singleElement()
+                .satisfies(vp -> assertThat(SignedJWT.parse(vp).getHeader().getType().getType()).isEqualTo("vp+jwt"));
+    }
+
+    @Test
     void createService_whenPatternHasNoTypeGroup() {
         assertThatThrownBy(() -> createService(Pattern.compile("my.scope:(.*):(.*)")))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -153,7 +207,17 @@ class CredentialServiceImplTest {
         return new CredentialServiceImpl(HOLDER_DID, List.of(presentationGenerator), secureTokenServer, tokenService, mapper, scopePattern);
     }
 
+    private CredentialServiceImpl createVc20CapableService(CredentialFormat defaultFormat) {
+        return new CredentialServiceImpl(HOLDER_DID, List.of(presentationGenerator, vc20PresentationGenerator), secureTokenServer,
+                tokenService, mapper, DEFAULT_SCOPE_PATTERN, defaultFormat);
+    }
+
     private void seedMembershipCredential(CredentialServiceImpl service) {
+        seedMembershipCredential(service, VC1_0_JWT);
+    }
+
+    private void seedMembershipCredential(CredentialServiceImpl service, CredentialFormat format) {
+        var generator = format == VC2_0_JOSE ? vc20CredentialGenerator : credentialGenerator;
         var credential = VerifiableCredential.Builder.newInstance()
                 .id("urn:uuid:" + randomUUID())
                 .issuanceDate(now().toString())
@@ -170,11 +234,16 @@ class CredentialServiceImplTest {
                 "status", "ISSUED",
                 "credentials", List.of(Map.of(
                         "credentialType", MEMBERSHIP_CREDENTIAL_TYPE,
-                        "format", VC1_0_JWT.profileString,
-                        "payload", credentialGenerator.generateCredential(credential).getContent()
+                        "format", format.profileString,
+                        "payload", generator.generateCredential(credential).getContent()
                 )));
 
         assertThat(service.writeCredentials("token", message).succeeded()).isTrue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> presentations(Result<Map<String, Object>> result) {
+        return (List<String>) result.getContent().get(PRESENTATION);
     }
 
     @SuppressWarnings("unchecked")

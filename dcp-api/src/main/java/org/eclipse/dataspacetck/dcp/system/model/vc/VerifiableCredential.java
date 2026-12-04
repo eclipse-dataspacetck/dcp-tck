@@ -15,6 +15,7 @@
 package org.eclipse.dataspacetck.dcp.system.model.vc;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.eclipse.dataspacetck.dcp.system.model.ExtensibleModel;
 import tools.jackson.databind.annotation.JsonDeserialize;
@@ -44,6 +45,8 @@ public class VerifiableCredential extends ExtensibleModel {
     private String issuer;
     private String issuanceDate;
     private String expirationDate;
+    private String validFrom;
+    private String validUntil;
     private MetadataReference credentialSchema;
     private MetadataReference credentialStatus;
 
@@ -62,6 +65,22 @@ public class VerifiableCredential extends ExtensibleModel {
 
     public String getIssuanceDate() {
         return issuanceDate;
+    }
+
+    /**
+     * VC Data Model 2.0 start of validity.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getValidFrom() {
+        return validFrom;
+    }
+
+    /**
+     * VC Data Model 2.0 end of validity.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public String getValidUntil() {
+        return validUntil;
     }
 
     public Map<String, Object> getCredentialSubject() {
@@ -84,6 +103,12 @@ public class VerifiableCredential extends ExtensibleModel {
         map.put("issuer", issuer);
         map.put("issuanceDate", issuanceDate);
         map.put("expirationDate", expirationDate);
+        if (validFrom != null) {
+            map.put("validFrom", validFrom);
+        }
+        if (validUntil != null) {
+            map.put("validUntil", validUntil);
+        }
         if (credentialSchema != null) {
             map.put("credentialSchema", credentialSchema);
         }
@@ -137,6 +162,16 @@ public class VerifiableCredential extends ExtensibleModel {
 
         public Builder expirationDate(String date) {
             credential.expirationDate = date;
+            return this;
+        }
+
+        public Builder validFrom(String date) {
+            credential.validFrom = date;
+            return this;
+        }
+
+        public Builder validUntil(String date) {
+            credential.validUntil = date;
             return this;
         }
 

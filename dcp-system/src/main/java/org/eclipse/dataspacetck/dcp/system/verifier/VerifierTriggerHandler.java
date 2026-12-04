@@ -32,6 +32,7 @@ import org.eclipse.dataspacetck.dcp.system.model.vc.MetadataReference;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VerifiableCredential;
 import org.eclipse.dataspacetck.dcp.system.revocation.CredentialRevocationService;
 import org.eclipse.dataspacetck.dcp.system.service.Result;
+import org.eclipse.dataspacetck.dcp.system.util.CredentialParsers;
 import org.jetbrains.annotations.NotNull;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -55,9 +56,9 @@ import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.PRESENTAT
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.PRESENTATION_QUERY_PATH;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.SCOPE;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.TOKEN;
-import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.VC;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.VERIFIABLE_CREDENTIAL_CLAIM;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.VP;
+import static org.eclipse.dataspacetck.dcp.system.util.CredentialParsers.credentialClaims;
 import static org.eclipse.dataspacetck.dcp.system.util.Parsers.parseBearerToken;
 import static org.eclipse.dataspacetck.dcp.system.util.Validators.validateBearerTokenHeader;
 
@@ -135,7 +136,6 @@ public class VerifierTriggerHandler extends AbstractProtocolHandler {
 
     }
 
-    @SuppressWarnings("unchecked")
     private HandlerResponse verifyPresentationResponse(PresentationResponseMessage presentationResponse) {
         if (presentationResponse.presentations().isEmpty()) {
             return new HandlerResponse(401, "empty presentation array");
@@ -153,11 +153,13 @@ public class VerifierTriggerHandler extends AbstractProtocolHandler {
                 if (!presentationClaims.getIssuer().equals(presentationClaims.getSubject())) {
                     return new HandlerResponse(401, "iss != sub");
                 }
-                var vpToken = result.getContent().getJWTClaimsSet().getJSONObjectClaim(VP);
-                if (vpToken == null) {
-                    return new HandlerResponse(401, "missing 'vp' claim");
+                // VC 1.1: the presentation is in the 'vp' claim; VC 2.0 (JOSE): the claims set is the presentation
+                if (presentationClaims.getClaim(VP) == null && presentationClaims.getClaim(VERIFIABLE_CREDENTIAL_CLAIM) == null) {
+                    return new HandlerResponse(401, "missing presentation: neither 'vp' claim nor 'verifiableCredential' property found");
                 }
-                var credentials = (List<String>) vpToken.get(VERIFIABLE_CREDENTIAL_CLAIM);
+                var credentials = CredentialParsers.presentations(presentationClaims).stream()
+                        .flatMap(vp -> CredentialParsers.credentialJwts(vp).stream())
+                        .toList();
 
                 // technically, empty credentials is OK, but we specifically requested the MembershipCredential earlier
                 if (credentials.isEmpty()) {
@@ -173,7 +175,7 @@ public class VerifierTriggerHandler extends AbstractProtocolHandler {
             }
             return new HandlerResponse(200, NULL_BODY);
 
-        } catch (ParseException e) {
+        } catch (ParseException | IllegalArgumentException e) {
             return new HandlerResponse(401, e.getMessage());
         }
     }
@@ -186,7 +188,7 @@ public class VerifierTriggerHandler extends AbstractProtocolHandler {
         }
 
         try {
-            var vc = objectMapper.convertValue(tokenResult.getContent().getJWTClaimsSet().getJSONObjectClaim(VC), VerifiableCredential.class);
+            var vc = objectMapper.convertValue(credentialClaims(tokenResult.getContent().getJWTClaimsSet()), VerifiableCredential.class);
             // 5.4.3.4 all credential subject IDs must match the holder ID
 
             var match = ofNullable(vc.getCredentialSubject().get("id"))
@@ -197,11 +199,14 @@ public class VerifierTriggerHandler extends AbstractProtocolHandler {
                 return Result.failure("Not all credential subject IDs match the holder ID");
             }
 
-            if (vc.getExpirationDate() != null && Instant.parse(vc.getExpirationDate()).isBefore(now())) {
+            // VC 1.1 uses issuanceDate/expirationDate, VC 2.0 uses validFrom/validUntil
+            var validUntil = ofNullable(vc.getValidUntil()).orElse(vc.getExpirationDate());
+            if (validUntil != null && Instant.parse(validUntil).isBefore(now())) {
                 return Result.failure("Credential is expired");
             }
 
-            if (Instant.parse(vc.getIssuanceDate()).isAfter(now())) {
+            var validFrom = ofNullable(vc.getValidFrom()).orElse(vc.getIssuanceDate());
+            if (validFrom != null && Instant.parse(validFrom).isAfter(now())) {
                 return Result.failure("Credential is not yet valid");
             }
 

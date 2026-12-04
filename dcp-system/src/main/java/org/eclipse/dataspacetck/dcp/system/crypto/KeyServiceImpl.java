@@ -15,6 +15,7 @@
 package org.eclipse.dataspacetck.dcp.system.crypto;
 
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.jwk.ECKey;
@@ -63,6 +64,8 @@ public class KeyServiceImpl implements KeyService {
         headers.forEach((k, v) -> {
             if ("kid".equals(k)) {
                 header.keyID(v);
+            } else if ("typ".equals(k)) {
+                header.type(new JOSEObjectType(v));
             } else {
                 header.customParam(k, v);
             }

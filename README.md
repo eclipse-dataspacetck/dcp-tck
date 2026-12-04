@@ -20,6 +20,7 @@ Technology Compatibility Kit for the Decentralized Claims Protocol
             * [2.3.1 Running the system-under-test](#231-running-the-system-under-test)
             * [2.3.2 Required configuration](#232-required-configuration)
         * [2.4 Overriding the correlation ID for a single test](#24-overriding-the-correlation-id-for-a-single-test)
+        * [2.5 Choosing the credential profile](#25-choosing-the-credential-profile)
     * [3. How to run the TCK tests](#3-how-to-run-the-tck-tests)
         * [3.1 Using the Docker image and Testcontainers](#31-using-the-docker-image-and-testcontainers)
         * [3.2 Directly from a JUnit test](#32-directly-from-a-junit-test)
@@ -190,7 +191,7 @@ The TCK supports the following configuration values:
 | `dataspacetck.did.verifier`              | the DID of the verifier (i.e. the SUT).<br>The verifier's DID document must be [resolvable](https://w3c-ccg.github.io/did-method-web/#read-resolve) at this URL                                                                                         | `did:web:localhost%3A4711:verifier`                                      | for VPP tests   |
 | `dataspacetck.did.thirdparty`            | the DID of the third-party, i.e. an unauthorized/invalid entity.<br>This DID document must be [resolvable](https://w3c-ccg.github.io/did-method-web/#read-resolve) at this URL                                                                          | `did:web:localhost%3A4711:verifier`                                      | for VPP tests   |
 | `dataspacetck.vpp.trigger.endpoint`      | A URL that the TCK can use to kick off the Presentation Flow.                                                                                                                                                                                           | `http://localhost:8083/api/protocol/2025/1/catalog/request`              | yes             |
-| `dataspacetck.revocation.type`           | The type of revocation list to use. Must be either `"statuslist2021"` (default) or `"bitstringstatuslist"`.                                                                                                                                             | `bitstringstatuslist`                                                    | no              |
+| `dataspacetck.revocation.type`           | **Deprecated**, use `dataspacetck.credential.profile` instead (see [section 2.5](#25-choosing-the-credential-profile)). Overrides the revocation list type derived from the credential profile: `"statuslist2021"` or `"bitstringstatuslist"`.            | `bitstringstatuslist`                                                    | no              |
 | `dataspacetck.vc.scope.pattern`          | The regular expression used to extract the credential type from a requested scope.<br/>Must declare a named group `type`. The default pattern also captures an optional trailing segment in the named group `suffix`.                                   | `org[.]eclipse[.]dspace[.]dcp[.]vc[.]type:(?<type>[^:]+)(?<suffix>:.+)?` | no              |
 | `dataspacetck.vc.scope.<credentialtype>` | The scope used for the specified lowercase credential type. Defaults to `org.eclipse.dspace.dcp.vc.type:<CredentialType>`. Configure `membershipcredential`, `sensitivedatacredential`, and `someothercredential` when different values should be sent. | `org.eclipse.dspace.dcp.vc.type:MembershipCredential:read`               | no              |
 
@@ -237,6 +238,29 @@ Two things to note:
 - Per-test overrides must be supplied through the properties file or as a system property. They **cannot** be set
   as environment variables: the TCK maps env var names to properties by lowercasing and replacing every `_` with a
   `.`, which would corrupt the underscores in a test method name.
+
+### 2.5 Choosing the credential profile
+
+The TCK issues and presents credentials according to one of the profiles defined by DCP. The profile applies to all
+test packages and is configured through `dataspacetck.credential.profile`:
+
+| Value                       | Credential format                                                                                        | Revocation list       |
+|-----------------------------|----------------------------------------------------------------------------------------------------------|-----------------------|
+| `vc11-sl2021/jwt`           | [VC Data Model 1.1](https://www.w3.org/TR/vc-data-model/) as JWT (`vc`/`vp` claims)                      | StatusList2021        |
+| `vc20-bssl/jwt` (default)   | [VC Data Model 2.0](https://www.w3.org/TR/vc-data-model-2.0/) secured with [JOSE](https://www.w3.org/TR/vc-jose-cose/) (`vc+jwt`/`vp+jwt`, enveloped credentials) | BitstringStatusList   |
+
+For example, to test a system that still uses VC Data Model 1.1:
+
+```properties
+dataspacetck.credential.profile=vc11-sl2021/jwt
+```
+
+The configured profile determines the credentials the TCK seeds into the system-under-test and the presentations it
+sends to a verifier. Regardless of the profile, the TCK accepts credentials and presentations in both formats from the
+system-under-test, and its IssuerService issues credentials in the profile the holder requested.
+
+> The default is `vc20-bssl/jwt`. VC Data Model 1.1 and StatusList2021 have been superseded; systems that still rely
+> on them can be tested by setting `dataspacetck.credential.profile=vc11-sl2021/jwt`.
 
 ## 3. How to run the TCK tests
 

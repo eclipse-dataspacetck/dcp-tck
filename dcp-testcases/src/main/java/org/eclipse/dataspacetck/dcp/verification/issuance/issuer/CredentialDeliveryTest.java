@@ -20,6 +20,7 @@ import org.eclipse.dataspacetck.core.api.system.Inject;
 import org.eclipse.dataspacetck.dcp.system.annotation.HolderPid;
 import org.eclipse.dataspacetck.dcp.system.cs.CredentialService;
 import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
+import org.eclipse.dataspacetck.dcp.system.util.CredentialParsers;
 import org.eclipse.dataspacetck.dcp.verification.fixtures.TestFixtures;
 import org.junit.jupiter.api.DisplayName;
 
@@ -34,7 +35,6 @@ import static java.util.UUID.randomUUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.TOKEN;
-import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.VC;
 import static org.eclipse.dataspacetck.dcp.verification.fixtures.TestFixtures.assertCredentialMessageEnvelope;
 import static org.eclipse.dataspacetck.dcp.verification.fixtures.TestFixtures.executeRequest;
 import static org.eclipse.dataspacetck.dcp.verification.fixtures.TestFixtures.parseAndVerifySelfIssuedToken;
@@ -172,10 +172,9 @@ public class CredentialDeliveryTest extends AbstractCredentialIssuanceTest {
         return (List<Map<String, Object>>) message.get("credentials");
     }
 
-    @SuppressWarnings("unchecked")
     private Map<String, Object> credentialClaim(String payload) {
         try {
-            return (Map<String, Object>) SignedJWT.parse(payload).getJWTClaimsSet().getClaim(VC);
+            return CredentialParsers.credentialClaims(SignedJWT.parse(payload).getJWTClaimsSet());
         } catch (ParseException e) {
             throw new AssertionError(e);
         }
