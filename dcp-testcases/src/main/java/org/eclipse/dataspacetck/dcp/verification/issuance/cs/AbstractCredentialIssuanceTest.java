@@ -30,7 +30,8 @@ import org.eclipse.dataspacetck.dcp.system.annotation.IssuanceFlow;
 import org.eclipse.dataspacetck.dcp.system.annotation.Issuer;
 import org.eclipse.dataspacetck.dcp.system.annotation.ThirdParty;
 import org.eclipse.dataspacetck.dcp.system.crypto.KeyService;
-import org.eclipse.dataspacetck.dcp.system.generation.JwtCredentialGenerator;
+import org.eclipse.dataspacetck.dcp.system.generation.Generators;
+import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VcContainer;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VerifiableCredential;
 import org.eclipse.dataspacetck.dcp.verification.fixtures.TestFixtures;
@@ -51,7 +52,8 @@ import static java.util.UUID.randomUUID;
 import static org.eclipse.dataspacetck.dcp.system.annotation.RoleType.HOLDER;
 import static org.eclipse.dataspacetck.dcp.system.annotation.RoleType.ISSUER;
 import static org.eclipse.dataspacetck.dcp.system.annotation.RoleType.THIRD_PARTY;
-import static org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat.VC1_0_JWT;
+import static org.eclipse.dataspacetck.dcp.system.model.vc.CredentialConstants.CONTEXT_V1;
+import static org.eclipse.dataspacetck.dcp.system.model.vc.CredentialConstants.CONTEXT_V2;
 import static org.eclipse.dataspacetck.dcp.system.profile.TestProfile.MEMBERSHIP_CREDENTIAL_TYPE;
 import static org.eclipse.dataspacetck.dcp.system.profile.TestProfile.SENSITIVE_DATA_CREDENTIAL_TYPE;
 
@@ -87,6 +89,9 @@ public class AbstractCredentialIssuanceTest {
     @Inject
     @ThirdParty
     protected KeyService thirdPartyKeyService;
+
+    @Inject
+    protected CredentialFormat credentialFormat;
 
     protected JWTClaimsSet.Builder createClaims() {
         return new JWTClaimsSet.Builder()
@@ -143,18 +148,24 @@ public class AbstractCredentialIssuanceTest {
      * against the issuer's DID document.
      */
     protected VcContainer createCredential(String credentialType, String subjectId, KeyService signingKeyService) {
-        var credential = VerifiableCredential.Builder.newInstance()
+        var builder = VerifiableCredential.Builder.newInstance()
                 .id("urn:uuid:" + randomUUID())
                 .issuer(issuerDid)
-                .issuanceDate(now().toString())
-                .expirationDate(now().plus(1, DAYS).toString())
                 .type(List.of("VerifiableCredential", credentialType))
-                .context(List.of("https://www.w3.org/2018/credentials/v1"))
-                .credentialSubject(Map.of("id", subjectId, "test", "test"))
-                .build();
+                .credentialSubject(Map.of("id", subjectId, "test", "test"));
+        if (credentialFormat == CredentialFormat.VC2_0_JOSE) {
+            builder.context(List.of(CONTEXT_V2))
+                    .validFrom(now().toString())
+                    .validUntil(now().plus(1, DAYS).toString());
+        } else {
+            builder.context(List.of(CONTEXT_V1))
+                    .issuanceDate(now().toString())
+                    .expirationDate(now().plus(1, DAYS).toString());
+        }
+        var credential = builder.build();
 
-        var raw = new JwtCredentialGenerator(issuerDid, signingKeyService).generateCredential(credential);
-        return new VcContainer(credentialType, raw.getContent(), credential, VC1_0_JWT);
+        var raw = Generators.credentialGenerator(credentialFormat, issuerDid, signingKeyService).generateCredential(credential);
+        return new VcContainer(credentialType, raw.getContent(), credential, credentialFormat);
     }
 
     /**

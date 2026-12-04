@@ -14,6 +14,7 @@
 
 package org.eclipse.dataspacetck.dcp.system.generation;
 
+import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VcContainer;
 import org.eclipse.dataspacetck.dcp.system.service.Result;
 
@@ -31,6 +32,11 @@ public interface PresentationGenerator {
      * Returns the VP format supported by this generator.
      */
     PresentationFormat getFormat();
+
+    /**
+     * Returns the format of the credentials this generator can present.
+     */
+    CredentialFormat getCredentialFormat();
 
     /**
      * Generates a presentation containing the given credentials.

@@ -28,13 +28,13 @@ import org.eclipse.dataspacetck.dcp.system.did.DidClient;
 import org.eclipse.dataspacetck.dcp.system.message.DcpConstants;
 import org.eclipse.dataspacetck.dcp.system.model.did.DidDocument;
 import org.eclipse.dataspacetck.dcp.system.model.did.VerificationMethod;
+import org.eclipse.dataspacetck.dcp.system.util.CredentialParsers;
 import org.jetbrains.annotations.NotNull;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.text.ParseException;
-import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -55,9 +55,6 @@ import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.ISSUER_SE
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.JSON_CONTENT_TYPE;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.PRESENTATION_QUERY_PATH;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.TOKEN;
-import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.VC;
-import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.VERIFIABLE_CREDENTIAL_CLAIM;
-import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.VP;
 
 /**
  * Testing functions.
@@ -208,7 +205,6 @@ public class TestFixtures {
      * @param expectedHolder the DID that must have issued and be named as holder of each presentation. If null, holder
      *                       binding is not asserted.
      */
-    @SuppressWarnings("unchecked")
     public static List<String> parseAndVerifyPresentation(List<String> presentations, String audience, String expectedHolder) {
         return presentations.stream().flatMap(vp -> {
             try {
@@ -229,7 +225,8 @@ public class TestFixtures {
                     assertVerificationRelationship(parsedVp.getHeader().getKeyID(), "authentication");
                 }
 
-                var presentationList = objectOrMap(parsedVp.getJWTClaimsSet().getClaim(VP));
+                // VC 1.1: 'vp' claim; VC 2.0 (JOSE): the claims set is the presentation
+                var presentationList = CredentialParsers.presentations(parsedVp.getJWTClaimsSet());
 
                 if (expectedHolder != null) {
                     presentationList.stream()
@@ -241,9 +238,8 @@ public class TestFixtures {
                 }
 
                 // extract and flatmap all credentials from all presentations
-                var credentialJwts = presentationList.stream().map(pres -> pres.get(VERIFIABLE_CREDENTIAL_CLAIM))
-                                             .map(o -> (List<String>) o)
-                                             .flatMap(Collection::stream)
+                var credentialJwts = presentationList.stream()
+                                             .flatMap(pres -> CredentialParsers.credentialJwts(pres).stream())
                                              .toList();
 
                 return parseAndVerifyCredentials(credentialJwts);
@@ -254,22 +250,11 @@ public class TestFixtures {
         }).toList();
     }
 
-    @SuppressWarnings("unchecked")
-    private static List<Map<String, Object>> objectOrMap(Object vpClaim) {
-        if (vpClaim instanceof Map) {
-            return List.of((Map<String, Object>) vpClaim);
-        } else if (vpClaim instanceof Collection<?>) {
-            return ((List<Map<String, Object>>) vpClaim);
-        }
-        throw new IllegalArgumentException("Unsupported type: " + vpClaim.getClass().getName());
-    }
-
     public static Stream<String> parseAndVerifyCredentials(List<String> credentialJwts) {
         return credentialJwts.stream().flatMap(jwt -> {
             try {
                 var parsedVc = parseAndVerifyJwt(jwt);
-                @SuppressWarnings("unchecked")
-                Map<String, Object> vc = (Map<String, Object>) parsedVc.getJWTClaimsSet().getClaim(VC);
+                var vc = CredentialParsers.credentialClaims(parsedVc.getJWTClaimsSet());
                 //noinspection unchecked
                 return ((List<String>) vc.get(DcpConstants.TYPE)).stream();
             } catch (ParseException e) {

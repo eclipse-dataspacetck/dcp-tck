@@ -30,7 +30,8 @@ public interface KeyService {
     JWK getPublicKey();
 
     /**
-     * Signs the JWT.
+     * Signs the JWT. A {@code kid} entry in {@code headers} sets the key id, a {@code typ} entry overrides the default
+     * {@code JWT} media type; all other entries are added as custom header parameters.
      */
     String sign(Map<String, String> headers, JWTClaimsSet claims);
 

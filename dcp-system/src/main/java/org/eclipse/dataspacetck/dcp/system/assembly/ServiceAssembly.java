@@ -31,8 +31,8 @@ import org.eclipse.dataspacetck.dcp.system.cs.PresentationHandler;
 import org.eclipse.dataspacetck.dcp.system.cs.SecureTokenServerImpl;
 import org.eclipse.dataspacetck.dcp.system.did.DidClient;
 import org.eclipse.dataspacetck.dcp.system.did.DidDocumentHandler;
-import org.eclipse.dataspacetck.dcp.system.generation.JwtCredentialGenerator;
-import org.eclipse.dataspacetck.dcp.system.generation.JwtPresentationGenerator;
+import org.eclipse.dataspacetck.dcp.system.generation.CredentialGenerator;
+import org.eclipse.dataspacetck.dcp.system.generation.Generators;
 import org.eclipse.dataspacetck.dcp.system.handler.SchemaProvider;
 import org.eclipse.dataspacetck.dcp.system.issuer.CredentialRequestHandler;
 import org.eclipse.dataspacetck.dcp.system.issuer.IssuerMetadataHandler;
@@ -40,6 +40,7 @@ import org.eclipse.dataspacetck.dcp.system.issuer.IssuerService;
 import org.eclipse.dataspacetck.dcp.system.issuer.IssuerServiceImpl;
 import org.eclipse.dataspacetck.dcp.system.message.DcpMessageBuilder;
 import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialConstants;
+import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VcContainer;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VerifiableCredential;
 import org.eclipse.dataspacetck.dcp.system.profile.ScopeConfiguration;
@@ -57,6 +58,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -71,7 +73,6 @@ import static java.util.Objects.requireNonNull;
 import static java.util.UUID.randomUUID;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.CREDENTIAL_MESSAGE_TYPE;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.CREDENTIAL_SERVICE_TYPE;
-import static org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat.VC1_0_JWT;
 import static org.eclipse.dataspacetck.dcp.system.profile.TestProfile.MEMBERSHIP_CREDENTIAL_TYPE;
 import static org.eclipse.dataspacetck.dcp.system.profile.TestProfile.SENSITIVE_DATA_CREDENTIAL_TYPE;
 
@@ -87,7 +88,11 @@ public class ServiceAssembly {
 
     public ServiceAssembly(BaseAssembly baseAssembly, ServiceResolver resolver, ServiceConfiguration configuration) {
         var tokenService = baseAssembly.getHolderTokenService();
-        var generator = new JwtPresentationGenerator(baseAssembly.getHolderDid(), baseAssembly.getHolderKeyService());
+        // present credentials of every supported format, so that credentials written by the system under test can be
+        // presented regardless of the configured profile
+        var generators = Arrays.stream(CredentialFormat.values())
+                .map(format -> Generators.presentationGenerator(format, baseAssembly.getHolderDid(), baseAssembly.getHolderKeyService()))
+                .toList();
         var mapper = baseAssembly.getMapper();
 
         var supportedCredentials = buildSupportedCredentials();
@@ -95,7 +100,8 @@ public class ServiceAssembly {
         var scopePattern = scopeConfiguration.getPattern();
         secureTokenServer = new SecureTokenServerImpl(configuration, scopePattern);
         var csMapper = JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
-        credentialService = new CredentialServiceImpl(baseAssembly.getHolderDid(), List.of(generator), secureTokenServer, baseAssembly.getHolderTokenService(), csMapper, scopePattern);
+        credentialService = new CredentialServiceImpl(baseAssembly.getHolderDid(), generators, secureTokenServer,
+                baseAssembly.getHolderTokenService(), csMapper, scopePattern, baseAssembly.getCredentialFormat());
         issuerService = new IssuerServiceImpl(baseAssembly.getIssuerKeyService(), baseAssembly.getIssuerTokenService(), supportedCredentials);
         revocationService = createRevocationService(baseAssembly);
 
@@ -165,7 +171,7 @@ public class ServiceAssembly {
      */
     public void issueCredentials(BaseAssembly baseAssembly, String correlation) {
         var issuerDid = baseAssembly.getIssuerDid();
-        var credentialGenerator = new JwtCredentialGenerator(issuerDid, baseAssembly.getIssuerKeyService());
+        var credentialGenerator = Generators.credentialGenerator(baseAssembly.getCredentialFormat(), issuerDid, baseAssembly.getIssuerKeyService());
 
         var holderDid = baseAssembly.getHolderDid();
 
@@ -188,14 +194,14 @@ public class ServiceAssembly {
 
     @NotNull
     public VcContainer createVcContainer(String issuerDid, String holderDid,
-                                         JwtCredentialGenerator credentialGenerator,
+                                         CredentialGenerator credentialGenerator,
                                          String credentialType) {
         return createVcContainer(issuerDid, holderDid, credentialGenerator, credentialType, Map.of("id", holderDid, "foo", "bar"));
     }
 
     @NotNull
     public VcContainer createVcContainer(String issuerDid, String holderDid,
-                                         JwtCredentialGenerator credentialGenerator,
+                                         CredentialGenerator credentialGenerator,
                                          String credentialType,
                                          Map<String, Object> subjectProperties) {
         return createVcContainer(issuerDid, holderDid, credentialGenerator, List.of(), credentialType, subjectProperties);
@@ -203,19 +209,19 @@ public class ServiceAssembly {
 
     @NotNull
     public VcContainer createVcContainer(String issuerDid, String holderDid,
-                                         JwtCredentialGenerator credentialGenerator,
+                                         CredentialGenerator credentialGenerator,
                                          List<String> additionalContext,
                                          String credentialType,
                                          Map<String, Object> subjectProperties) {
-        var credential = createCredential(issuerDid, holderDid, additionalContext, credentialType, subjectProperties);
+        var credential = createCredential(credentialGenerator.getFormat(), issuerDid, holderDid, additionalContext, credentialType, subjectProperties);
         var result = credentialGenerator.generateCredential(credential);
-        return new VcContainer(credentialType, result.getContent(), credential, VC1_0_JWT);
+        return new VcContainer(credentialType, result.getContent(), credential, credentialGenerator.getFormat());
     }
 
     private Map<String, CredentialObject> buildSupportedCredentials() {
         var map = new HashMap<String, CredentialObject>();
 
-        Stream.of("vc11-sl2021/jwt", "vc20-bssl/jwt").forEach(profile -> {
+        Arrays.stream(CredentialFormat.values()).map(format -> format.profileString).forEach(profile -> {
             var membershipCredential = CredentialObject.Builder.newInstance()
                     .id(UUID.randomUUID().toString())
                     .type("CredentialObject")
@@ -255,7 +261,7 @@ public class ServiceAssembly {
 
         var credentialsPayload = Stream.of(credentials).map(vc -> Map.of(
                 "credentialType", vc.credentialType(),
-                "format", VC1_0_JWT.profileString,
+                "format", vc.format().profileString,
                 "payload", vc.rawCredential()
         )).toList();
 
@@ -300,16 +306,19 @@ public class ServiceAssembly {
         }
     }
 
-    private VerifiableCredential createCredential(String issuerDid, String holderDid, String credentialType) {
-        return createCredential(issuerDid, holderDid, List.of(), credentialType, Map.of("id", holderDid, "foo", "bar"));
-    }
-
-    private VerifiableCredential createCredential(String issuerDid, String holderDid, List<String> additionalContext, String credentialType, Map<String, Object> subjectProperties) {
-        var context = Stream.concat(Stream.of(CredentialConstants.CONTEXT_V1), additionalContext.stream()).distinct().toList();
-        return VerifiableCredential.Builder.newInstance()
+    private VerifiableCredential createCredential(CredentialFormat format, String issuerDid, String holderDid, List<String> additionalContext, String credentialType, Map<String, Object> subjectProperties) {
+        var baseContext = format == CredentialFormat.VC2_0_JOSE ? CredentialConstants.CONTEXT_V2 : CredentialConstants.CONTEXT_V1;
+        var context = Stream.concat(Stream.of(baseContext), additionalContext.stream()).distinct().toList();
+        var validFrom = Instant.now().toString();
+        var validUntil = Instant.now().plusSeconds(600).toString();
+        var builder = VerifiableCredential.Builder.newInstance();
+        if (format == CredentialFormat.VC2_0_JOSE) {
+            builder.validFrom(validFrom).validUntil(validUntil);
+        } else {
+            builder.issuanceDate(validFrom).expirationDate(validUntil);
+        }
+        return builder
                 .id("urn:uuid:" + randomUUID())
-                .issuanceDate(Instant.now().toString())
-                .expirationDate(Instant.now().plusSeconds(600).toString())
                 .issuer(issuerDid)
                 .type(Stream.of("VerifiableCredential", credentialType).distinct().toList())
                 .context(context)
