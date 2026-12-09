@@ -25,6 +25,7 @@ import org.eclipse.dataspacetck.dcp.system.annotation.Holder;
 import org.eclipse.dataspacetck.dcp.system.annotation.Issuer;
 import org.eclipse.dataspacetck.dcp.system.annotation.PresentationFlow;
 import org.eclipse.dataspacetck.dcp.system.crypto.KeyService;
+import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -56,6 +57,8 @@ public class AbstractVerifierPresentationFlowTest {
     @Inject
     @Issuer
     protected KeyService issuerKeyService;
+    @Inject
+    protected CredentialFormat credentialFormat;
 
     @NotNull
     protected static String createTriggerMessage() {

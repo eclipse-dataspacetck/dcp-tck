@@ -23,9 +23,11 @@ import org.eclipse.dataspacetck.dcp.system.cs.TokenValidationServiceImpl;
 import org.eclipse.dataspacetck.dcp.system.did.DidService;
 import org.eclipse.dataspacetck.dcp.system.did.DidServiceImpl;
 import org.eclipse.dataspacetck.dcp.system.did.IssuerDidService;
+import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -41,6 +43,15 @@ import static org.eclipse.dataspacetck.core.api.system.SystemsConstants.TCK_PREF
  * Assembles immutable services that are used across test invocations.
  */
 public class BaseAssembly {
+    public static final String CREDENTIAL_PROFILE_PROPERTY = TCK_PREFIX + ".credential.profile";
+    /**
+     * Overrides the revocation list type derived from {@link #CREDENTIAL_PROFILE_PROPERTY}.
+     *
+     * @deprecated configure {@link #CREDENTIAL_PROFILE_PROPERTY} instead.
+     */
+    @Deprecated
+    public static final String REVOCATION_TYPE_PROPERTY = TCK_PREFIX + ".revocation.type";
+
     private final String address;
     private final String issuerDid;
     private final KeyService issuerKeyService;
@@ -68,6 +79,7 @@ public class BaseAssembly {
     private final String holderPid;
     private final String verifierTriggerEndpoint;
     private final String revocationListType;
+    private final CredentialFormat credentialFormat;
 
     public BaseAssembly(SystemConfiguration configuration) {
         mapper = new ObjectMapper();
@@ -116,7 +128,12 @@ public class BaseAssembly {
         multiVmSecondaryKeyService = new KeyServiceImpl(Keys.generateEcKey());
         multiVmDidService = new DidServiceImpl(multiVmDid, address, List.of(multiVmKeyService, multiVmSecondaryKeyService), true);
 
-        revocationListType = configuration.getPropertyAsString(TCK_PREFIX + ".revocation.type", "statuslist2021");
+        var profile = configuration.getPropertyAsString(CREDENTIAL_PROFILE_PROPERTY, CredentialFormat.VC2_0_JOSE.profileString);
+        credentialFormat = CredentialFormat.fromProfile(profile)
+                .orElseThrow(() -> new IllegalArgumentException(format("Unsupported value for '%s': '%s'. Supported values are: %s",
+                        CREDENTIAL_PROFILE_PROPERTY, profile, Arrays.stream(CredentialFormat.values()).map(f -> f.profileString).toList())));
+        // the revocation list type follows from the credential profile, unless explicitly overridden (deprecated)
+        revocationListType = configuration.getPropertyAsString(REVOCATION_TYPE_PROPERTY, credentialFormat.revocationListType);
     }
 
     public String getVerifierTriggerEndpoint() {
@@ -197,6 +214,14 @@ public class BaseAssembly {
 
     public String getRevocationListType() {
         return revocationListType;
+    }
+
+    /**
+     * Returns the format in which the TCK issues and presents credentials, as configured by
+     * {@link #CREDENTIAL_PROFILE_PROPERTY}.
+     */
+    public CredentialFormat getCredentialFormat() {
+        return credentialFormat;
     }
 
     public String getNoCapabilityDid() {

@@ -25,10 +25,8 @@ import org.eclipse.dataspacetck.dcp.system.annotation.TriggerEndpoint;
 import org.eclipse.dataspacetck.dcp.system.cs.CredentialService;
 import org.eclipse.dataspacetck.dcp.system.cs.Delegates;
 import org.eclipse.dataspacetck.dcp.system.did.DidClient;
-import org.eclipse.dataspacetck.dcp.system.generation.JwtCredentialGenerator;
-import org.eclipse.dataspacetck.dcp.system.generation.JwtPresentationGenerator;
+import org.eclipse.dataspacetck.dcp.system.generation.Generators;
 import org.eclipse.dataspacetck.dcp.system.message.DcpMessageBuilder;
-import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import org.eclipse.dataspacetck.dcp.system.model.vc.MetadataReference;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VcContainer;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VerifiableCredential;
@@ -267,12 +265,12 @@ public class PresentationFlowSection5Test extends AbstractVerifierPresentationFl
         Map<String, Object> createPresentation(VerifiableCredential... credentials) {
 
             var containers = Stream.of(credentials).map(cred -> {
-                var rawJwt = new JwtCredentialGenerator(issuerDid, issuerKeyService).generateCredential(cred);
-                return new VcContainer(MEMBERSHIP_CREDENTIAL_TYPE, rawJwt.getContent(), cred, CredentialFormat.VC1_0_JWT);
+                var rawJwt = Generators.credentialGenerator(credentialFormat, issuerDid, issuerKeyService).generateCredential(cred);
+                return new VcContainer(MEMBERSHIP_CREDENTIAL_TYPE, rawJwt.getContent(), cred, credentialFormat);
             }).toList();
 
             // error: should be 'holderDid' instead!
-            var rawPres = new JwtPresentationGenerator(holderDid, holderKeyService)
+            var rawPres = Generators.presentationGenerator(credentialFormat, holderDid, holderKeyService)
                     .generatePresentation(verifierDid, holderDid, containers);
             return DcpMessageBuilder.newInstance()
                     .type(PRESENTATION_RESPONSE_MESSAGE)

@@ -32,8 +32,8 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.InputStream;
 import java.text.ParseException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,6 +43,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 
 import static java.util.Optional.ofNullable;
+import static java.util.stream.Collectors.groupingBy;
+import static java.util.stream.Collectors.toList;
 import static java.util.stream.Collectors.toMap;
 import static java.util.stream.Collectors.toSet;
 import static org.eclipse.dataspacetck.dcp.system.generation.PresentationGenerator.PresentationFormat.JWT;
@@ -52,11 +54,11 @@ import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.PRESENTAT
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.PRESENTATION_DEFINITION;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.PRESENTATION_RESPONSE_MESSAGE;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.SCOPE;
-import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.VC;
 import static org.eclipse.dataspacetck.dcp.system.service.Result.ErrorType.BAD_REQUEST;
 import static org.eclipse.dataspacetck.dcp.system.service.Result.ErrorType.UNAUTHORIZED;
 import static org.eclipse.dataspacetck.dcp.system.service.Result.failure;
 import static org.eclipse.dataspacetck.dcp.system.service.Result.success;
+import static org.eclipse.dataspacetck.dcp.system.util.CredentialParsers.credentialClaims;
 
 /**
  * Implementation used for test verification.
@@ -66,7 +68,8 @@ public class CredentialServiceImpl implements CredentialService {
             "org[.]eclipse[.]dspace[.]dcp[.]vc[.]type:(?<type>[^:]+)(?<suffix>:.+)?");
     private final SecureTokenServer secureTokenServer;
     private final String holderDid;
-    private final Map<PresentationGenerator.PresentationFormat, PresentationGenerator> generators;
+    private final Map<CredentialFormat, PresentationGenerator> generators;
+    private final CredentialFormat defaultFormat;
     private final Map<String, List<VcContainer>> credentialsByType = new ConcurrentHashMap<>();
     private final List<ReceivedCredentialMessage> receivedCredentialMessages = new CopyOnWriteArrayList<>();
     private final TokenValidationService tokenService;
@@ -88,7 +91,26 @@ public class CredentialServiceImpl implements CredentialService {
                                  TokenValidationService tokenService,
                                  ObjectMapper mapper,
                                  Pattern scopePattern) {
-        this.generators = generators.stream().collect(toMap(PresentationGenerator::getFormat, v -> v));
+        this(holderDid, generators, secureTokenServer, tokenService, mapper, scopePattern, CredentialFormat.VC1_0_JWT);
+    }
+
+    /**
+     * Creates the credential service.
+     *
+     * @param generators    the presentation generators, at most one per credential format
+     * @param defaultFormat the format used to generate the presentation when there are no credentials to present
+     */
+    public CredentialServiceImpl(String holderDid,
+                                 List<PresentationGenerator> generators,
+                                 SecureTokenServer secureTokenServer,
+                                 TokenValidationService tokenService,
+                                 ObjectMapper mapper,
+                                 Pattern scopePattern,
+                                 CredentialFormat defaultFormat) {
+        this.generators = generators.stream()
+                .filter(g -> g.getFormat() == JWT)
+                .collect(toMap(PresentationGenerator::getCredentialFormat, v -> v));
+        this.defaultFormat = defaultFormat;
         this.holderDid = holderDid;
         this.secureTokenServer = secureTokenServer;
         this.tokenService = tokenService;
@@ -230,9 +252,7 @@ public class CredentialServiceImpl implements CredentialService {
         }
         message.getCredentials()
                 .forEach(cred -> {
-                    var format = Arrays.stream(CredentialFormat.values())
-                            .filter(f -> f.profileString.equals(cred.format()))
-                            .findFirst()
+                    var format = CredentialFormat.fromProfile(cred.format())
                             .orElseThrow(() -> new IllegalArgumentException("Unknown format: " + cred.format()));
                     var container = new VcContainer(cred.credentialType(), cred.payload(), createCredential(cred), format);
                     credentialsByType.computeIfAbsent(cred.credentialType(), k -> new ArrayList<>()).add(container);
@@ -243,7 +263,7 @@ public class CredentialServiceImpl implements CredentialService {
     private VerifiableCredential createCredential(CredentialMessage.CredentialContainer cred) {
 
         try {
-            var claims = (Map<String, Object>) SignedJWT.parse(cred.payload()).getJWTClaimsSet().getClaim(VC);
+            var claims = credentialClaims(SignedJWT.parse(cred.payload()).getJWTClaimsSet());
             return mapper.convertValue(claims, VerifiableCredential.class);
         } catch (ParseException e) {
             throw new RuntimeException(e);
@@ -290,10 +310,27 @@ public class CredentialServiceImpl implements CredentialService {
     }
 
     private Result<Map<String, Object>> processBaseMessage(List<VcContainer> credentials, String audience) {
-        var presentation = generators.get(JWT).generatePresentation(audience, holderDid, credentials);
+        // credentials of different formats cannot be mixed in the same presentation: create one presentation per format
+        var credentialsByFormat = credentials.stream()
+                .collect(groupingBy(VcContainer::format, LinkedHashMap::new, toList()));
+        if (credentialsByFormat.isEmpty()) {
+            credentialsByFormat.put(defaultFormat, List.of());
+        }
+        var presentations = new ArrayList<String>();
+        for (var entry : credentialsByFormat.entrySet()) {
+            var generator = generators.get(entry.getKey());
+            if (generator == null) {
+                return failure("No presentation generator for credential format: " + entry.getKey().profileString);
+            }
+            var presentation = generator.generatePresentation(audience, holderDid, entry.getValue());
+            if (presentation.failed()) {
+                return failure(presentation.getFailure());
+            }
+            presentations.add(presentation.getContent());
+        }
         var response = DcpMessageBuilder.newInstance()
                 .type(PRESENTATION_RESPONSE_MESSAGE)
-                .property(PRESENTATION, List.of(presentation.getContent()))
+                .property(PRESENTATION, presentations)
                 .build();
         return success(response);
     }

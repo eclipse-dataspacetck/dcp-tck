@@ -24,7 +24,8 @@ import org.eclipse.dataspacetck.dcp.system.cs.CredentialMessage;
 import org.eclipse.dataspacetck.dcp.system.cs.CredentialObject;
 import org.eclipse.dataspacetck.dcp.system.cs.TokenValidationService;
 import org.eclipse.dataspacetck.dcp.system.did.DidClient;
-import org.eclipse.dataspacetck.dcp.system.generation.JwtCredentialGenerator;
+import org.eclipse.dataspacetck.dcp.system.generation.CredentialGenerator;
+import org.eclipse.dataspacetck.dcp.system.generation.Generators;
 import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VerifiableCredential;
 import org.eclipse.dataspacetck.dcp.system.service.Result;
@@ -56,8 +57,6 @@ public class IssuerServiceImpl implements IssuerService {
     private final ObjectMapper objectMapper;
     private final Map<String, RequestStatus> credentialRequests = new java.util.HashMap<>();
     private final Map<String, CredentialObject> supportedCredentials;
-    private final Map<String, CredentialFormat> supportedCredentialFormats = Map.of("vc11-sl2021/jwt", CredentialFormat.VC1_0_JWT,
-            "vc20-bssl/jwt", CredentialFormat.VC2_0_JOSE);
 
     public IssuerServiceImpl(KeyService issuerKeyService, TokenValidationService issuerTokenValidationService, Map<String, CredentialObject> supportedCredentials) {
         this.issuerKeyService = issuerKeyService;
@@ -90,8 +89,6 @@ public class IssuerServiceImpl implements IssuerService {
         } catch (ParseException e) {
             return failure("Error parsing holder's token: " + e.getMessage(), Result.ErrorType.UNAUTHORIZED);
         }
-        var gen = new JwtCredentialGenerator(issuerDid, issuerKeyService);
-
         // parse message
         var credentialRequest = objectMapper.convertValue(credentialRequestMessage, CredentialRequestMessage.class);
         if (!credentialRequest.validate()) {
@@ -106,8 +103,11 @@ public class IssuerServiceImpl implements IssuerService {
                     if (descriptor == null) {
                         throw new IllegalArgumentException("No CredentialObject found for id: " + cred.id());
                     }
-                    var format = supportedCredentialFormats.get(descriptor.getProfile());
-                    return new CredentialMessage.CredentialContainer(descriptor.getCredentialType(), generateJwtCredential(descriptor.getCredentialType(), gen, holderDid, issuerDid).getContent(), format.profileString);
+                    var format = CredentialFormat.fromProfile(descriptor.getProfile())
+                            .orElseThrow(() -> new IllegalArgumentException("Unsupported credential profile: " + descriptor.getProfile()));
+                    // generate the credential in the format of the requested profile
+                    var gen = Generators.credentialGenerator(format, issuerDid, issuerKeyService);
+                    return new CredentialMessage.CredentialContainer(descriptor.getCredentialType(), generateCredential(descriptor.getCredentialType(), gen, holderDid, issuerDid).getContent(), format.profileString);
                 }).toList();
         var issuerPid = randomUUID().toString();
         var credentialsMessage = CredentialMessage.Builder.newInstance()
@@ -141,7 +141,7 @@ public class IssuerServiceImpl implements IssuerService {
                 .orElseGet(() -> failure("No credential request found", Result.ErrorType.NOT_FOUND));
     }
 
-    private Result<String> generateJwtCredential(String type, JwtCredentialGenerator gen, String holderDid, String issuerDid) {
+    private Result<String> generateCredential(String type, CredentialGenerator gen, String holderDid, String issuerDid) {
         return gen.generateCredential(VerifiableCredential.Builder.newInstance()
                 .credentialSubject(Map.of("id", holderDid))
                 .id("urn:uuid:" + randomUUID())

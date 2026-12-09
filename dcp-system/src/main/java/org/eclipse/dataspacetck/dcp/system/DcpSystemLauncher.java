@@ -35,8 +35,9 @@ import org.eclipse.dataspacetck.dcp.system.assembly.ServiceAssembly;
 import org.eclipse.dataspacetck.dcp.system.crypto.KeyService;
 import org.eclipse.dataspacetck.dcp.system.cs.CredentialService;
 import org.eclipse.dataspacetck.dcp.system.did.DidService;
-import org.eclipse.dataspacetck.dcp.system.generation.JwtCredentialGenerator;
+import org.eclipse.dataspacetck.dcp.system.generation.Generators;
 import org.eclipse.dataspacetck.dcp.system.issuer.IssuerService;
+import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VcContainer;
 import org.eclipse.dataspacetck.dcp.system.profile.ScopeConfiguration;
 import org.eclipse.dataspacetck.dcp.system.revocation.CredentialRevocationService;
@@ -76,7 +77,8 @@ public class DcpSystemLauncher implements SystemLauncher {
                 type.isAssignableFrom(String.class) ||
                 type.isAssignableFrom(KeyService.class) ||
                 type.isAssignableFrom(ScopeConfiguration.class) ||
-                type.isAssignableFrom(VcContainer.class);
+                type.isAssignableFrom(VcContainer.class) ||
+                type.isAssignableFrom(CredentialFormat.class);
     }
 
     @Nullable
@@ -86,6 +88,8 @@ public class DcpSystemLauncher implements SystemLauncher {
         var assembly = serviceAssemblies.computeIfAbsent(scopeId, id -> new ServiceAssembly(baseAssembly, resolver, configuration));
         if (type.isAssignableFrom(CredentialService.class)) {
             return type.cast(assembly.getCredentialService());
+        } else if (type.isAssignableFrom(CredentialFormat.class)) {
+            return type.cast(baseAssembly.getCredentialFormat());
         } else if (type.isAssignableFrom(CredentialRevocationService.class)) {
             return type.cast(assembly.getRevocationService());
         } else if (type.isAssignableFrom(ScopeConfiguration.class)) {
@@ -94,7 +98,7 @@ public class DcpSystemLauncher implements SystemLauncher {
             return type.cast(assembly.getIssuerService());
         } else if (type.isAssignableFrom(VcContainer.class)) {
             if (hasAnnotation(Credential.class, configuration)) {
-                var gen = new JwtCredentialGenerator(baseAssembly.getIssuerDid(), baseAssembly.getIssuerKeyService());
+                var gen = Generators.credentialGenerator(baseAssembly.getCredentialFormat(), baseAssembly.getIssuerDid(), baseAssembly.getIssuerKeyService());
                 var credentialType = getAnnotation(Credential.class, configuration);
                 if (credentialType.isPresent()) {
                     return type.cast(assembly.createVcContainer(baseAssembly.getIssuerDid(), baseAssembly.getHolderDid(), gen, credentialType.get().value()));

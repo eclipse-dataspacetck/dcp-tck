@@ -49,7 +49,7 @@ public class BitstringStatusListService implements CredentialRevocationService {
                 .id(credentialId)
                 .type(List.of("VerifiableCredential", "BitstringStatusListCredential"))
                 .issuer(issuerDid)
-                .issuanceDate(Instant.now().toString())
+                .validFrom(Instant.now().toString())
                 .context(List.of("https://www.w3.org/ns/credentials/v2"))
                 .credentialSubject(Map.of(
                         "id", credentialId,

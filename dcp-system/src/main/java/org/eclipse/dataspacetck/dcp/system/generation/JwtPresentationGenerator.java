@@ -16,6 +16,7 @@ package org.eclipse.dataspacetck.dcp.system.generation;
 
 import com.nimbusds.jwt.JWTClaimsSet;
 import org.eclipse.dataspacetck.dcp.system.crypto.KeyService;
+import org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat;
 import org.eclipse.dataspacetck.dcp.system.model.vc.VcContainer;
 import org.eclipse.dataspacetck.dcp.system.service.Result;
 
@@ -25,6 +26,7 @@ import java.util.Map;
 
 import static java.util.UUID.randomUUID;
 import static org.eclipse.dataspacetck.dcp.system.message.DcpConstants.VP;
+import static org.eclipse.dataspacetck.dcp.system.model.vc.CredentialFormat.VC1_0_JWT;
 
 /**
  * Generates JWT-based VPs.
@@ -41,6 +43,11 @@ public class JwtPresentationGenerator implements PresentationGenerator {
     @Override
     public PresentationFormat getFormat() {
         return PresentationFormat.JWT;
+    }
+
+    @Override
+    public CredentialFormat getCredentialFormat() {
+        return VC1_0_JWT;
     }
 
     @Override
