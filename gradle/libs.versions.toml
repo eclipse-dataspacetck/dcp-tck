@@ -16,7 +16,6 @@ restAssured = "7.0.0"
 schema-validator = "3.0.9"
 slf4j = "2.0.20"
 tck = "1.3.1"
-titanium = "2.0.0"
 
 [libraries]
 
@@ -37,7 +36,6 @@ mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }
 nimbus-jwt = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus" }
 schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "schema-validator" }
 slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
-titanium = { module = "com.apicatalog:titanium-json-ld", version.ref = "titanium" }
 restAssured = { module = "io.rest-assured:rest-assured", version.ref = "restAssured" }
 tink = { module = "com.google.crypto.tink:tink", version.ref = "tink" }
 
